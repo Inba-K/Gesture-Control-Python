@@ -15,7 +15,6 @@ pairs={"middle":("SEPIA","NEGATIVE"),"ring":("BLUR","GLITCH"),"pinky":("EDGE","C
 st={k:0 for k in pairs}
 cur="SEPIA"
 DEB,CAP,TT,TP=0.6,1.2,30,20
-#DEB:Delay between changes;CAP:Capture Cooldown;TT:Finger touch detection tolerance;TP:Pinch detection tolerance
 la=lc=0
 pinch_on=False
 MAIN,POP="GESTURE CONTROLLED PHOTO APPLICATION","CAPTURED (ESC / CLOSE TO RESUME)"
@@ -26,6 +25,10 @@ SEPIA_M=np.array([
     [0.349, 0.686, 0.168],
     [0.272, 0.534, 0.131]
 ])
+
+
+
+
 
 
 
@@ -77,3 +80,48 @@ while True:
             paused=False
             pinch_on=False
         continue
+    ok,img=cap.read()
+    if not ok:
+        print("Cannot read frame")
+        break
+    img=cv2.flip(img,1)
+    h,w=img.shape[:2]
+    res=hands.process(cv2.cvtColor(img,cv2.COLOR_BGR2RGB))
+    now=time.time()
+    captured=False
+    if res.multi_hand_landmarks:
+        hand=res.multi_hand_landmarks[0]
+        draw.draw_landmarks(img,hand,H.HAND_CONNECTIONS)
+        lm=hand.landmark
+        tips={k:(int(lm[v].x*w),int(lm[v].y*h)) for k,v in ids.items()}
+        tx,ty=tips["thumb"]
+        ix,iy=tips["index"]
+        pinch=abs(tx-ix)<TP and abs(ty-iy)<TP
+        if pinch and not pinch_on and now-lc >CAP:
+            pinch_on=True
+            captured=True
+            lc=now
+        if not pinch and pinch_on:
+            pinch_on=False
+        if not pinch:
+            t=next((k for k in pairs if abs(tx-tips[k][0])<TT and abs(ty-tips[k][1])<TT),None)
+        if t and now -la >DEB :
+            cur=pairs[t][st[t]]
+            st[t]^=1
+            la=now
+            print("Filter",cur)
+        out=apply(img,cur)
+        if cur=="EDGE":
+            out=cv2.cvtColor(out,cv2.COLOR_GRAY2BGR)
+        if captured:
+            name=f"picture_{int(now)}.png"
+            cv2.imwrite(name,out)
+            print("Captured",name)
+            paused,freeze=True,out.copy()
+            cv2.imshow(POP,freeze)
+        cv2.imshow(MAIN,out)
+        if cv2.waitKey(1) & 0xFF==ord('q'):
+            break
+cap.release()
+cv2.destroyAllWindows()
+hands.close()
